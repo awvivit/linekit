@@ -54,3 +54,47 @@ jobs:
 
       - name: Smoke test
         run: npm run test:e2e
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: a secret in an earlier commit still fails after a later delete.
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          version="8.30.1"
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          checksum="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          work="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "${work}"
+          cd "${work}"
+          curl -fsSL --retry 3 -o "${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          echo "${checksum}  ${archive}" | sha256sum -c -
+          tar -xzf "${archive}" gitleaks LICENSE
+          head -n 1 LICENSE | grep -qx 'MIT License'
+          chmod +x gitleaks
+          ./gitleaks version
+          echo "${work}" >> "${GITHUB_PATH}"
+
+      - name: Scan git history for secrets
+        run: gitleaks git --no-banner --redact --verbose .
+
+  image-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Reject images outside the allowlist
+        run: node scripts/check-images.mjs
